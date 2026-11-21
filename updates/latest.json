@@ -1,23 +1,23 @@
 {
   "v": 1,
   "server": {
-    "version": "0.1.580",
-    "run": 580,
-    "file": "VeneziaERP-Server-Setup-0.1.580.exe",
-    "url": "https://github.com/imranmailnet/app-support/releases/download/server-0.1.580/VeneziaERP-Server-Setup-0.1.580.exe",
-    "size": 391126614,
-    "sha256": "7138c649ffdc83928831d202d92e118b61fe117aaf4aef76a68be436c382cca6",
-    "signature": "2f7c4e03de61b91ca1d54686c795a7a1530e4fb9a98e44584db24958b3584fa7bf651c5b9996048c00b870cbe34ee880a4fc2c102c1da889a51bdda652262a01",
-    "date": "2026-11-21T11:44:19.593Z",
-    "notesUrl": "https://github.com/imranmailnet/app-support/releases/download/server-0.1.580/whats-new.json"
+    "version": "0.1.586",
+    "run": 586,
+    "file": "VeneziaERP-Server-Setup-0.1.586.exe",
+    "url": "https://github.com/imranmailnet/app-support/releases/download/server-0.1.586/VeneziaERP-Server-Setup-0.1.586.exe",
+    "size": 391239725,
+    "sha256": "a4ae86ae4c2b988830d12ba3ac9343892c5d1868e1aadd129959e461b58d3907",
+    "signature": "61773cd1bf0840f0b3334c835b2ceef955d48437d4888a04489ffdb3f5f22a1a23cf4d18d7c48716dfbf010d77abed0d3fa9f17b94b7a05fe4f535830b68530a",
+    "date": "2026-11-21T22:11:56.056Z",
+    "notesUrl": "https://github.com/imranmailnet/app-support/releases/download/server-0.1.586/whats-new.json"
   },
   "android": {
-    "version": "0.1.492",
-    "run": 492,
-    "file": "VeneziaERP-Mobile-0.1.492.apk",
-    "url": "https://github.com/imranmailnet/app-support/releases/download/android-0.1.492/VeneziaERP-Mobile-0.1.492.apk",
-    "size": 7301346,
-    "sha256": "73410f592b46a0a4f38075f496a98d01104ddc2a2ee45759f18a6abe0209f814",
-    "date": "2026-11-21T11:44:19.593Z"
+    "version": "0.1.498",
+    "run": 498,
+    "file": "VeneziaERP-Mobile-0.1.498.apk",
+    "url": "https://github.com/imranmailnet/app-support/releases/download/android-0.1.498/VeneziaERP-Mobile-0.1.498.apk",
+    "size": 7360502,
+    "sha256": "3bcae7dbd3927b5e3c74492c68c8f45e5b3a2e0a29d18acb2d81ed301a43a905",
+    "date": "2026-11-21T22:11:56.056Z"
   }
 }

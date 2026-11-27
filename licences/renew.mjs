@@ -101,6 +101,15 @@ function limitFrom(text, before) {
   return n;
 }
 
+/** One sign-in at a time per user: yes / no; empty keeps the old key's, and a new key (or one made before it) has it on. */
+function oneSignInFrom(text, before) {
+  const v = String(text ?? '').trim().toLowerCase();
+  if (!v) return before ?? true;
+  if (['yes', 'on', 'true'].includes(v)) return true;
+  if (['no', 'off', 'false'].includes(v)) return false;
+  throw new Stop(`"${text}" is not yes or no.`);
+}
+
 function featuresFrom(text, before) {
   const v = String(text ?? '').trim().toLowerCase();
   if (!v) return before ?? [...FEATURES];
@@ -162,6 +171,7 @@ export function renew({ seed, inputs, existing, now = Date.now() }) {
     branches: limitFrom(inputs.branches, old?.branches),
     pos: limitFrom(inputs.pos, old?.pos),
     users: limitFrom(inputs.users, old?.users),
+    oneSignIn: oneSignInFrom(inputs.oneSignIn, old?.oneSignIn),
     features: featuresFrom(inputs.features, old?.features),
     support: wrapSecret(supportSecret(seed, code), code),
     supportFile: supportFile(seed),
@@ -174,6 +184,7 @@ export function renew({ seed, inputs, existing, now = Date.now() }) {
     summary: [
       `Licence until ${expires ?? 'no end date'}, plan ${plan}.`,
       `Branches ${limit(terms.branches)}, POS counters ${limit(terms.pos)}, users ${limit(terms.users)}.`,
+      `One sign-in at a time per user: ${terms.oneSignIn ? 'yes' : 'no'}.`,
       `Extra parts: ${terms.features.length ? terms.features.join(', ') : 'none'}.`,
     ],
   };
@@ -199,6 +210,8 @@ export function updateRegister({ register, code, action, before, after, sealed, 
   if (key) {
     shop.name = key.holder ?? shop.name;
     for (const f of ['plan', 'branches', 'pos', 'users', 'features', 'expires', 'issued']) shop[f] = key[f] ?? null;
+    // null: a key made before the tick (off in the shop; a renewal turns it on unless unticked).
+    shop.oneSignIn = key.oneSignIn ?? null;
     shop.keyNo = key.no;
   }
   const unlock = after?.unlock ? termsOf(after.unlock) : null;

@@ -612,6 +612,7 @@ function renderDrawer(code) {
         <dt>Last day</dt><dd>${shop.expires ? dmy(shop.expires) : 'No end date'}</dd>
         <dt>Plan</dt><dd>${esc(shop.plan ?? '')}</dd>
         <dt>Limits</dt><dd>Branches ${limitText(shop.branches)} · POS counters ${limitText(shop.pos)} · Users ${limitText(shop.users)}</dd>
+        <dt>One sign-in per user</dt><dd>${shop.oneSignIn ? 'Yes' : shop.oneSignIn === false ? 'No' : 'No (key made before this tick)'}</dd>
         <dt>Extra parts</dt><dd>${(shop.features ?? []).length ? shop.features.map((f) => esc(FEATURE_WORDS[f] ?? f)).join(', ') : 'None'}</dd>
         <dt>VAT number</dt><dd class="mono">${esc(shop.vat) || '—'}</dd>
         <dt>Contact</dt><dd>${esc(shop.contact) || '—'}</dd>
@@ -708,7 +709,8 @@ function openAction(code, action, preset = {}) {
         <label class="f">Users<input id="a-users" type="number" min="0" placeholder="no limit" value="${limit('users')}"></label>
       </div>
       <div>${FEATURES.map((f) => `<label class="check"><input type="checkbox" name="feature" value="${f}" ${features.includes(f) ? 'checked' : ''}> ${FEATURE_WORDS[f]}</label>`).join('')}</div>
-      <div class="muted small" style="margin-top:6px">Empty = no limit. Standard has no quotations, purchase orders or promotions; basic also has no accounting, financial reports, print designs or installment companies.</div>
+      <div><label class="check"><input type="checkbox" id="a-one-sign-in" ${shop?.oneSignIn === false ? '' : 'checked'}> One sign-in at a time per user</label></div>
+      <div class="muted small" style="margin-top:6px">Empty = no limit. One sign-in at a time: signing in on another computer signs the first one out (keys made before it have it off). Standard has no quotations, purchase orders or promotions; basic also has no accounting, financial reports, print designs or installment companies.</div>
     </fieldset>
     <fieldset id="w-details"><legend>Shop details</legend>
       <label class="f">Shop name (printed in the licence)<input id="a-name" value="${v('name')}" required></label>
@@ -787,7 +789,7 @@ function openAction(code, action, preset = {}) {
     const ticked = [...box.querySelectorAll('input[name=feature]:checked')].map((c) => c.value);
     const inputs = { shop: shopCode, action: a, plan: 'keep' };
     if (a === 'Renew until the date below') inputs.until = until;
-    if (TAKES_TERMS(a)) Object.assign(inputs, { plan: $('#a-plan', box).value, branches: num('#a-branches'), pos: num('#a-pos'), users: num('#a-users'), features: ticked.length ? ticked.join(',') : 'none' });
+    if (TAKES_TERMS(a)) Object.assign(inputs, { plan: $('#a-plan', box).value, branches: num('#a-branches'), pos: num('#a-pos'), users: num('#a-users'), features: ticked.length ? ticked.join(',') : 'none', oneSignIn: $('#a-one-sign-in', box).checked ? 'yes' : 'no' });
     if (isNew && name) inputs.name = name;
     else if (shop) inputs.name = (a === 'Edit details only' && name) || shop.name;
     const details = {};

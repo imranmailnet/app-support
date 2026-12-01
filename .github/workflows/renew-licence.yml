@@ -56,7 +56,7 @@ on:
         required: false
         type: string
       features:
-        description: "Extra parts: repairs, manufacturing, hr, whatsapp, vehicles, all or none (empty = keep)"
+        description: "Extra parts: repairs, manufacturing, hr, whatsapp, vehicles, projects, all or none (empty = keep)"
         required: false
         type: string
       request:

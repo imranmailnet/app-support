@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { emptyRegister, lockWith, openWith, REQUEST_PREFIX } from './register.mjs';
 
 /** The parts of the app a licence can include (FEATURES in the app) and the plans (LICENSE_PLANS). */
-export const FEATURES = ['repairs', 'manufacturing', 'hr', 'whatsapp', 'vehicles'];
+export const FEATURES = ['repairs', 'manufacturing', 'hr', 'whatsapp', 'vehicles', 'projects'];
 export const PLANS = ['full', 'standard', 'basic'];
 /** How long an unlock code runs (UNLOCK_MOST_DAYS in the app). */
 export const UNLOCK_DAYS = 7;

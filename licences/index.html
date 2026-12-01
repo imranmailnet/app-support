@@ -143,8 +143,8 @@ const API = `https://api.github.com/repos/${REPO.owner}/${REPO.repo}`;
 const RAW = `https://raw.githubusercontent.com/${REPO.owner}/${REPO.repo}/main/`;
 const WORKFLOW = 'renew-licence.yml';
 const PLANS = ['full', 'standard', 'basic'];
-const FEATURES = ['repairs', 'manufacturing', 'hr', 'whatsapp', 'vehicles'];
-const FEATURE_WORDS = { repairs: 'Repair jobs', manufacturing: 'Manufacturing', hr: 'HR and payroll', whatsapp: 'WhatsApp', vehicles: 'Vehicles' };
+const FEATURES = ['repairs', 'manufacturing', 'hr', 'whatsapp', 'vehicles', 'projects'];
+const FEATURE_WORDS = { repairs: 'Repair jobs', manufacturing: 'Manufacturing', hr: 'HR and payroll', whatsapp: 'WhatsApp', vehicles: 'Vehicles', projects: 'Projects' };
 
 const state = {
   password: store.get('licences.password'),

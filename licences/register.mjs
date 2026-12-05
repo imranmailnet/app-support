@@ -62,8 +62,8 @@ export const emptyRegister = () => ({ v: 1, updated: null, lastRequest: null, sh
 
 /** Same as LICENSE_WARN_DAYS, LICENSE_GRACE_DAYS and LICENSE_LIMITED_DAYS in the app (a test checks). */
 export const WARN_DAYS = 30;
-export const GRACE_DAYS = 7;
-export const LIMITED_DAYS = 30;
+export const GRACE_DAYS = 30;
+export const LIMITED_DAYS = 15;
 
 const DAY = 86_400_000;
 export const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
@@ -71,8 +71,8 @@ export const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z
 export const saudiToday = (now = Date.now()) => new Date(now + 3 * 3_600_000).toISOString().slice(0, 10);
 
 /**
- * Where a shop of the list stands on `today`: active, ending (within 30 days), grace (the 7 days after the last
- * day), limited (the locked month), stopped, unlocked (a 7-day unlock code running), or noEnd.
+ * Where a shop of the list stands on `today`: active, ending (within 30 days), grace (the 30 days after the last
+ * day), limited (the 15 locked days), stopped, unlocked (a 7-day unlock code running), or noEnd.
  * `daysLeft` counts to the last day (negative once past it); `nextDate` is when the state next changes.
  */
 export function shopState(shop, today) {
@@ -92,8 +92,8 @@ export function shopState(shop, today) {
 export const STATE_WORDS = {
   active: 'Active',
   ending: 'Ending soon',
-  grace: 'Ended (7 days of grace)',
-  limited: 'Ended (locked month)',
+  grace: 'Ended (30 days of grace)',
+  limited: 'Ended (15 locked days)',
   stopped: 'Stopped',
   unlocked: 'Unlocked for 7 days',
   noEnd: 'No end date',

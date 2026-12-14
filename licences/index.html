@@ -158,6 +158,8 @@ const state = {
   sort: 'days',
   open: null, // the Shop ID shown in the drawer
   running: false,
+  view: 'shops', // shops, or remote: every shop's PCs with RustDesk, from the health reports
+  remoteSearch: '',
 };
 
 // ---------------------------------------------------------------- Small helpers
@@ -390,11 +392,13 @@ function render() {
       ['oldVersion', newest ? `Older than ${newest}` : 'Old version', has('version'), 'warn'],
     );
   }
+  if (state.view === 'remote') return renderRemote(app);
   app.innerHTML = `
     <header class="top">
       <div><h1>Licences</h1><div class="muted small">${esc(REPO.owner)}/${esc(REPO.repo)} · list saved ${state.register.updated ? esc(new Date(state.register.updated).toLocaleString('en-GB')) : 'never'}</div></div>
       <div class="actions">
         <button class="btn primary" data-act="add">＋ Add shop</button>
+        <button class="btn ${state.view === 'remote' ? 'primary' : ''}" data-act="remote">🖥 Remote</button>
         <button class="btn" data-act="refresh">↻ Refresh</button>
         <button class="btn" data-act="excel">⬇ Excel</button>
         <button class="btn" data-act="settings">⚙ Settings</button>
@@ -421,6 +425,76 @@ function render() {
     <div class="panel table-box" id="list"></div>`;
   renderList();
   if (state.open && shopById(state.open)) renderDrawer(state.open);
+}
+
+// ---------------------------------------------------------------- Remote (RustDesk)
+
+const KIND_WORDS = { server: 'Server PC', pos: 'POS counter', office: 'Office PC', phone: 'Phone' };
+const KIND_ORDER = { server: 0, pos: 1, office: 2, phone: 3 };
+const STATE_WORDS_PC = { ok: 'Ready', off: 'Switched off', no_password: 'No password yet', not_installed: 'Not installed', installing: 'Installing', error: 'Problem' };
+const idText = (id) => (/^\d{7,}$/.test(id) ? id.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : id);
+const rustdeskLink = (id) => `rustdesk://connection/new/${encodeURIComponent(id)}`;
+
+/** Every PC with RustDesk that the shops' health reports list, one row each (the same PC once per shop). */
+function remoteRows() {
+  const rows = [];
+  for (const shop of shops().filter((s) => !s.archived)) {
+    const pcs = state.health[shop.code]?.report?.remote ?? [];
+    const seen = new Set();
+    for (const pc of pcs) {
+      if (seen.has(pc.id)) continue;
+      seen.add(pc.id);
+      rows.push({ shop, pc });
+    }
+  }
+  const q = state.remoteSearch.trim().toLowerCase();
+  const qDigits = q.replace(/\s+/g, '');
+  return rows
+    .filter(({ shop, pc }) => !q || [shop.name, shop.city, pc.computer, pc.posCode, pc.branch, KIND_WORDS[pc.kind]].some((v) => String(v ?? '').toLowerCase().includes(q)) || (qDigits.length >= 3 && pc.id.includes(qDigits)))
+    .sort((a, b) => String(a.shop.name).localeCompare(String(b.shop.name)) || (KIND_ORDER[a.pc.kind] ?? 9) - (KIND_ORDER[b.pc.kind] ?? 9) || String(a.pc.posCode ?? a.pc.computer).localeCompare(String(b.pc.posCode ?? b.pc.computer)));
+}
+
+function remoteTableRows(rows, withShop) {
+  return rows
+    .map(({ shop, pc }) => `<tr>
+      ${withShop ? `<td><a href="#" data-open="${esc(shop.code)}">${esc(shop.name)}</a>${shop.city ? `<div class="muted small">${esc(shop.city)}</div>` : ''}</td>` : ''}
+      <td>${esc(KIND_WORDS[pc.kind] ?? pc.kind)}${pc.posCode ? ` ${esc(pc.posCode)}` : ''}<div class="muted small">${esc(pc.computer || '')}${pc.branch ? ` · ${esc(pc.branch)}` : ''}</div></td>
+      <td class="mono">${esc(idText(pc.id))}</td>
+      <td class="${pc.state === 'ok' ? 'h-ok' : pc.state === 'error' ? 'h-bad' : 'h-warn'}">${esc(STATE_WORDS_PC[pc.state] ?? pc.state ?? '')}</td>
+      <td>${pc.lastSeenAt ? esc(seenText(pc.lastSeenAt)) : ''}</td>
+      <td style="white-space:nowrap"><a class="btn small primary" href="${esc(rustdeskLink(pc.id))}">Connect</a> <button class="btn small" data-copy-id="${esc(pc.id)}">Copy ID</button></td>
+    </tr>`)
+    .join('');
+}
+
+/** The Remote view: search a shop or PC, Connect opens RustDesk on this PC or phone, pointed at that PC. */
+function renderRemote(app) {
+  app.innerHTML = `
+    <header class="top">
+      <div><h1>Remote</h1><div class="muted small">Every shop PC with RustDesk, from the shops' daily health reports</div></div>
+      <div class="actions">
+        <button class="btn primary" data-act="remote">← Shops</button>
+        <button class="btn" data-act="refresh">↻ Refresh</button>
+        <button class="btn" data-act="lock">🔒 Lock</button>
+      </div>
+    </header>
+    ${state.readKey ? '' : `<div class="panel bar"><span>The Remote list is read from the health reports: save the health read key in Settings first.</span><button class="btn small primary" data-act="settings">Set it up</button></div>`}
+    ${state.healthNote ? `<div class="panel bar"><span class="h-warn">Health reports: ${esc(state.healthNote)}</span></div>` : ''}
+    <div class="panel bar">
+      <input type="search" id="remote-search" placeholder="Search shop, computer, POS, branch or ID" value="${esc(state.remoteSearch)}">
+    </div>
+    <p class="muted small" style="margin:0 4px 8px">Connect opens RustDesk on this device (install it first: rustdesk.com, Play Store or App Store). Type the shop's super-admin password; on a phone, the person there taps Start and allows screen sharing, then reads you the one-time password. If Connect does nothing on this device, use Copy ID and paste it in RustDesk.</p>
+    <div class="panel table-box" id="remote-list"></div>`;
+  renderRemoteList();
+}
+
+function renderRemoteList() {
+  const box = $('#remote-list');
+  if (!box) return;
+  const rows = remoteRows();
+  box.innerHTML = rows.length
+    ? `<table><thead><tr><th>Shop</th><th>PC</th><th>RustDesk ID</th><th>State</th><th>Last seen</th><th></th></tr></thead><tbody>${remoteTableRows(rows, true)}</tbody></table>`
+    : `<p class="muted" style="padding:12px">${state.remoteSearch ? 'Nothing matches.' : 'No PC has reported yet. Shops send their PCs with the daily health report once updated.'}</p>`;
 }
 
 function filtered() {
@@ -569,6 +643,7 @@ function healthSection(shop) {
     </dl>
     ${warns.length ? `<ul class="warn-list small">${warns.map((w) => `<li class="h-${w.tone}">${esc(w.text)}</li>`).join('')}</ul>` : '<p class="h-ok small">Nothing to check.</p>'}
     ${(r.pos ?? []).length ? `<div class="table-box" style="margin-top:8px"><table class="history"><thead><tr><th>POS</th><th>App</th><th>Update</th><th>Last seen</th></tr></thead><tbody>${r.pos.map((p) => `<tr><td>${esc(p.code)}${p.active ? '' : ' <span class="muted">(off)</span>'}</td><td>${esc(p.appVersion)}</td><td class="${p.update === 'ok' ? 'h-ok' : p.update ? 'h-warn' : 'muted'}">${esc(p.update === 'too_old' ? 'too old' : p.update ?? 'never connected')}</td><td>${p.lastSeenAt ? esc(seenText(p.lastSeenAt)) : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${(r.remote ?? []).length ? `<h3>Remote (RustDesk)</h3><div class="table-box"><table class="history"><thead><tr><th>PC</th><th>RustDesk ID</th><th>State</th><th>Last seen</th><th></th></tr></thead><tbody>${remoteTableRows(r.remote.map((pc) => ({ shop, pc })), false)}</tbody></table></div>` : ''}
     <div class="table-box" style="margin-top:8px"><table class="history"><thead><tr><th>Check</th><th>State</th></tr></thead><tbody>${(r.checks ?? []).map((c) => `<tr><td>${esc(CHECK_WORDS[c.key] ?? c.key)}</td><td class="h-${c.status === 'ok' ? 'ok' : c.status === 'bad' ? 'bad' : 'warn'}">${esc(checkText(c) || c.status)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -918,13 +993,16 @@ function exportCsv() {
 // ---------------------------------------------------------------- Events
 
 document.addEventListener('click', async (e) => {
+  const copyId = e.target.closest('[data-copy-id]');
+  if (copyId) return copy(copyId.dataset.copyId);
   if (e.target.closest('.drawer, .dialog')) return;
   const b = e.target.closest('[data-act], [data-filter], [data-renew], [data-open]');
   if (!b) return;
   if (b.dataset.renew) return openAction(b.dataset.renew, 'Renew for 1 year');
   if (b.dataset.filter) { state.filter = state.filter === b.dataset.filter ? 'all' : b.dataset.filter; return render(); }
-  if (b.dataset.open) return renderDrawer(b.dataset.open);
+  if (b.dataset.open) { e.preventDefault(); return renderDrawer(b.dataset.open); }
   const act = b.dataset.act;
+  if (act === 'remote') { state.view = state.view === 'remote' ? 'shops' : 'remote'; closeDrawer(); return render(); }
   if (act === 'add') openAction(null, 'Renew for 1 year');
   else if (act === 'settings') openSettings();
   else if (act === 'excel') exportCsv();
@@ -936,6 +1014,7 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'search') { state.search = e.target.value; renderList(); }
+  if (e.target.id === 'remote-search') { state.remoteSearch = e.target.value; renderRemoteList(); }
 });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'filter') { state.filter = e.target.value; render(); }
@@ -943,7 +1022,7 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !document.querySelector('.dialog') && state.open) closeDrawer();
-  if (e.key === 'F2' || (e.key === '/' && !/input|textarea|select/i.test(e.target.tagName))) { e.preventDefault(); $('#search')?.focus(); }
+  if (e.key === 'F2' || (e.key === '/' && !/input|textarea|select/i.test(e.target.tagName))) { e.preventDefault(); ($('#search') ?? $('#remote-search'))?.focus(); }
 });
 
 // Open straight away when the password is remembered.

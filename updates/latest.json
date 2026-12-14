@@ -1,23 +1,25 @@
 {
   "v": 1,
   "server": {
-    "version": "0.1.586",
-    "run": 586,
-    "file": "VeneziaERP-Server-Setup-0.1.586.exe",
-    "url": "https://github.com/imranmailnet/app-support/releases/download/server-0.1.586/VeneziaERP-Server-Setup-0.1.586.exe",
-    "size": 391239725,
-    "sha256": "a4ae86ae4c2b988830d12ba3ac9343892c5d1868e1aadd129959e461b58d3907",
-    "signature": "61773cd1bf0840f0b3334c835b2ceef955d48437d4888a04489ffdb3f5f22a1a23cf4d18d7c48716dfbf010d77abed0d3fa9f17b94b7a05fe4f535830b68530a",
-    "date": "2026-11-21T22:11:56.056Z",
-    "notesUrl": "https://github.com/imranmailnet/app-support/releases/download/server-0.1.586/whats-new.json"
+    "version": "0.1.745",
+    "run": 745,
+    "file": "VeneziaERP-Server-Setup-0.1.745.exe",
+    "url": "https://github.com/imranmailnet/app-support/releases/download/server-0.1.745/VeneziaERP-Server-Setup-0.1.745.exe",
+    "size": 394055791,
+    "sha256": "cca48d9071e49ccaee9cc58af1c96c683486631220c3d4e0494b4c1bdc0036c1",
+    "signature": "639c4818ed4d354ec68afcf7773f0447e96a4ec7ce5a695f64ecb4eea9ba6f29b8f69750173aa1afe4d0e43f0340b1ff966fd16f6e149c59a15df29c8c9e9607",
+    "date": "2026-12-14T00:11:22.594Z",
+    "notesUrl": "https://github.com/imranmailnet/app-support/releases/download/server-0.1.745/whats-new.json",
+    "commit": "ad37b6ef88457bd6e9f57eb3671b1a095c166a71"
   },
-  "android": {
-    "version": "0.1.498",
-    "run": 498,
-    "file": "VeneziaERP-Mobile-0.1.498.apk",
-    "url": "https://github.com/imranmailnet/app-support/releases/download/android-0.1.498/VeneziaERP-Mobile-0.1.498.apk",
-    "size": 7360502,
-    "sha256": "3bcae7dbd3927b5e3c74492c68c8f45e5b3a2e0a29d18acb2d81ed301a43a905",
-    "date": "2026-11-21T22:11:56.056Z"
+  "phone": {
+    "version": "0.1.642",
+    "run": 642,
+    "file": "VeneziaERP-Mobile-0.1.642.apk",
+    "url": "https://github.com/imranmailnet/app-support/releases/download/android-0.1.642/VeneziaERP-Mobile-0.1.642.apk",
+    "size": 8010923,
+    "sha256": "09ad56af983849a8b8e5068569b4b1545fabd1a6c50b50eedd42e06d22f7d31f",
+    "date": "2026-12-14T00:11:22.594Z",
+    "server": "0.1.745"
   }
 }

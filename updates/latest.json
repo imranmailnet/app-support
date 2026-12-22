@@ -1,25 +1,25 @@
 {
   "v": 1,
   "server": {
-    "version": "0.1.816",
-    "run": 816,
-    "file": "VeneziaERP-Server-Setup-0.1.816.exe",
-    "url": "https://github.com/imranmailnet/app-support/releases/download/server-0.1.816/VeneziaERP-Server-Setup-0.1.816.exe",
-    "size": 417957723,
-    "sha256": "e1d5f1ee4d5dd0904dac505f6a0b80aecabab125e6a8c9bfcc02045318d1634a",
-    "signature": "22c66aba1eeb514bed016975e8e44584ec8a10bf59fd1df8c2d9f549533c508e66b5749b0b36656772fada105a7d29719696d6108443deab1f36412cf4c1d00b",
-    "date": "2026-12-20T10:35:58.220Z",
-    "notesUrl": "https://github.com/imranmailnet/app-support/releases/download/server-0.1.816/whats-new.json",
-    "commit": "d16759d43bfcc3cd153d694f3cd8509ce0b5b970"
+    "version": "0.1.831",
+    "run": 831,
+    "file": "VeneziaERP-Server-Setup-0.1.831.exe",
+    "url": "https://github.com/imranmailnet/app-support/releases/download/server-0.1.831/VeneziaERP-Server-Setup-0.1.831.exe",
+    "size": 418087023,
+    "sha256": "53a74d0c73dd0bd744d9266a2511a09ec94ed5502e96f68d1e9fe527bc136816",
+    "signature": "71e2580dbb808d7f8b33d88ca56d9360a30759d9d6cb331c31c0da7d84ecc3173e5a0aba0f816e1a609c15dcd9fd8e55e237a43ed358e8b19e3841fcc5a5dc0f",
+    "date": "2026-12-22T09:46:22.180Z",
+    "notesUrl": "https://github.com/imranmailnet/app-support/releases/download/server-0.1.831/whats-new.json",
+    "commit": "26ae9c07f046f48e1343969de904c7a22e2f6a5c"
   },
   "phone": {
-    "version": "0.1.710",
-    "run": 710,
-    "file": "VeneziaERP-Mobile-0.1.710.apk",
-    "url": "https://github.com/imranmailnet/app-support/releases/download/android-0.1.710/VeneziaERP-Mobile-0.1.710.apk",
-    "size": 8102363,
-    "sha256": "f7f786c5031f5aedfa3b7d4c7ba49ca29392551e5f7ab239a6627cf7f86edb94",
-    "date": "2026-12-20T10:35:58.220Z",
-    "server": "0.1.816"
+    "version": "0.1.721",
+    "run": 721,
+    "file": "VeneziaERP-Mobile-0.1.721.apk",
+    "url": "https://github.com/imranmailnet/app-support/releases/download/android-0.1.721/VeneziaERP-Mobile-0.1.721.apk",
+    "size": 8111191,
+    "sha256": "dbe1363e84b86cb214c8ce8000fbc9a2dac6e822f48817458b04cee010698173",
+    "date": "2026-12-22T09:46:22.180Z",
+    "server": "0.1.831"
   }
 }

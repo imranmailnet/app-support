@@ -110,7 +110,7 @@ export const shopIdText = (code) => String(code ?? '').replace(/(.{4})(?=.)/g, '
 // locked with its Shop ID to the collector, filed under an id only the Shop ID gives.
 
 export const HEALTH_REPORT_PREFIX = 'MANIHR1.';
-/** No report for this many days = the shop's server is off, offline, or the report was switched off. */
+/** No report for this many days = the shop's server is off or offline. */
 export const QUIET_DAYS = 3;
 
 const sha256 = async (text) => new Uint8Array(await subtle().digest('SHA-256', enc.encode(text)));
@@ -131,6 +131,72 @@ export async function openHealthReport(code, text) {
   } catch {
     return null;
   }
+}
+
+// ---------------------------------------------------------------- New installs
+// Each report carries the business's own details locked for the seller (sealInstall in health-report.ts of the app; a
+// test checks). The page makes the key pair once; the private half is kept at the collector, locked with the list
+// password.
+
+export const INSTALL_PREFIX = 'MANIINS1.';
+export const KEY_PREFIX = 'MANIKEY1.';
+const P256 = { name: 'ECDH', namedCurve: 'P-256' };
+
+/** A new key pair: `key` is what shops read, `locked` the private half locked with the list password. */
+export async function makeSellerKey(password) {
+  const pair = await subtle().generateKey(P256, true, ['deriveBits']);
+  return {
+    key: toB64url(new Uint8Array(await subtle().exportKey('raw', pair.publicKey))),
+    locked: await lockWith(password, await subtle().exportKey('jwk', pair.privateKey), KEY_PREFIX),
+  };
+}
+
+/** Opens the private half with the list password; null when the password is not the one it was locked with. */
+export async function openSellerKey(password, locked) {
+  const jwk = await openWith(password, locked, KEY_PREFIX);
+  return jwk ? subtle().importKey('jwk', jwk, P256, false, ['deriveBits']) : null;
+}
+
+const INSTALL_FIELDS = ['code', 'nameEn', 'nameAr', 'vatNumber', 'crNumber', 'country', 'city', 'address', 'phone', 'email', 'website', 'businessType', 'since'];
+
+/**
+ * Opens a business's details filed under `id`, or null when they are not for this key or not filed under their own Shop
+ * ID. Anyone can write to the collector, so every field comes back as short plain text.
+ */
+export async function openInstall(privateKey, id, text) {
+  const clean = String(text ?? '');
+  if (!clean.startsWith(INSTALL_PREFIX)) return null;
+  try {
+    const bytes = fromB64url(clean.slice(INSTALL_PREFIX.length));
+    const once = await subtle().importKey('raw', bytes.subarray(0, 65), P256, false, []);
+    const base = await subtle().importKey('raw', await subtle().deriveBits({ name: 'ECDH', public: once }, privateKey, 256), 'HKDF', false, ['deriveKey']);
+    const key = await subtle().deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: enc.encode('mani-install') }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const raw = JSON.parse(dec.decode(await subtle().decrypt({ name: 'AES-GCM', iv: bytes.subarray(65, 77) }, key, bytes.subarray(77))));
+    const out = Object.fromEntries(INSTALL_FIELDS.map((f) => [f, typeof raw?.[f] === 'string' ? raw[f].slice(0, 300) : '']));
+    return /^[0-9A-Z]{12}$/.test(out.code) && (await healthReportId(out.code)) === id ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Words for the licence state a shop's own report gives. */
+export const REPORT_STATE_WORDS = { trial: 'Trial', active: 'Licensed', expiring: 'Licensed, ending soon', grace: 'Ended (days of grace)', unlocked: 'Unlocked for 7 days', limited: 'Locked', blocked: 'Stopped' };
+
+/**
+ * Where an install stands today, from its latest report: a trial (or licence) whose last day has passed since the
+ * report counts as ended. `daysLeft` counts to the last day, negative once past it.
+ */
+export function installState(report, today) {
+  const lic = report?.licence ?? {};
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(lic.endsOn ?? '') ? lic.endsOn : null;
+  const daysLeft = end ? daysBetween(today, end) : null;
+  // The app writes no key number for a trial, whatever state it has come to.
+  const trial = !!report && !lic.keyNo;
+  const known = Object.hasOwn(REPORT_STATE_WORDS, lic.state ?? '') ? lic.state : null;
+  if (trial && daysLeft != null && daysLeft < 0) return { trial, state: 'ended', tone: 'grace', daysLeft, end, text: known === 'unlocked' ? 'Trial ended, unlocked' : known === 'blocked' ? 'Trial ended, stopped' : 'Trial ended' };
+  if (trial) return { trial, state: 'trial', tone: 'unlocked', daysLeft, end, text: 'Trial' };
+  const tone = { active: 'active', expiring: 'ending', grace: 'grace', limited: 'limited', blocked: 'stopped', unlocked: 'unlocked' }[known] ?? 'stopped';
+  return { trial, state: known ?? 'unknown', tone, daysLeft, end, text: REPORT_STATE_WORDS[known] ?? 'Unknown' };
 }
 
 /** Compares app versions such as 0.1.470 (newer = bigger). */

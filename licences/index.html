@@ -119,7 +119,7 @@
 <main id="app"></main>
 
 <script type="module">
-import { emptyRegister, lockWith, openWith, REQUEST_PREFIX, saudiToday, shopState, STATE_WORDS, daysBetween, lastPayment, shopIdText, addDays, healthReportId, openHealthReport, healthWarnings, versionOrder, checkText, CHECK_WORDS } from './register.mjs';
+import { emptyRegister, lockWith, openWith, REQUEST_PREFIX, saudiToday, shopState, STATE_WORDS, daysBetween, lastPayment, shopIdText, addDays, healthReportId, openHealthReport, healthWarnings, versionOrder, checkText, CHECK_WORDS, makeSellerKey, openSellerKey, openInstall, installState, QUIET_DAYS } from './register.mjs';
 
 // ---------------------------------------------------------------- Settings kept on this device
 
@@ -158,8 +158,13 @@ const state = {
   sort: 'days',
   open: null, // the Shop ID shown in the drawer
   running: false,
-  view: 'shops', // shops, or remote: every shop's PCs with RustDesk, from the health reports
+  view: 'shops', // shops; remote: every shop's PCs with RustDesk, from the health reports; installs: installs not on the list
   remoteSearch: '',
+  installs: {}, // Shop ID → { at, first, details, report }: the business's own details, for every install that sent them
+  installsNote: '', // why installs could not be read, shown on their page
+  installSearch: '',
+  installFilter: 'all',
+  showHidden: false,
 };
 
 // ---------------------------------------------------------------- Small helpers
@@ -256,7 +261,7 @@ async function loadHealth() {
     const res = await fetch(`${url}/lookup`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.readKey}` }, body: JSON.stringify({ ids, history: true }) });
     if (res.status === 401) throw new Error('The collector refused the read key. Open Settings and check it.');
     if (!res.ok) throw new Error(`The collector answered ${res.status}.`);
-    const { reports } = await res.json();
+    const { reports, installs: sent } = await res.json();
     const health = {};
     await Promise.all(list.map(async (s, i) => {
       const rows = reports[ids[i]];
@@ -266,8 +271,68 @@ async function loadHealth() {
     }));
     state.health = health;
     state.healthNote = '';
+    await loadInstalls(url, new Set(ids), sent);
   } catch (ex) {
     state.healthNote = ex.message;
+  }
+}
+/**
+ * The key that opens the businesses' details: kept at the collector, its private half locked with the list password.
+ * The first time there is none, one is made here and saved, and shops start sending within a day.
+ */
+async function sellerKey(url) {
+  const auth = { Authorization: `Bearer ${state.readKey}` };
+  const read = async () => {
+    const res = await fetch(`${url}/seller-key`, { cache: 'no-store', headers: auth });
+    if (res.ok) return res.json();
+    const why = (await res.json().catch(() => ({}))).error;
+    if (res.status === 404 && why === 'no key yet') return null;
+    if (res.status === 404) throw new Error('The collector has older code. Paste the newer worker.js into it once (steps in docs/health-report.md, "New installs").');
+    throw new Error(`The collector answered ${res.status}.`);
+  };
+  let kept = await read();
+  if (!kept) {
+    const made = await makeSellerKey(state.password);
+    const res = await fetch(`${url}/seller-key`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: JSON.stringify(made) });
+    if (res.ok) kept = made;
+    else if (res.status === 409) kept = await read();
+    if (!kept) throw new Error(`The key for new installs could not be saved (the collector answered ${res.status}).`);
+  }
+  const key = await openSellerKey(state.password, kept.locked);
+  if (!key) throw new Error('The details were locked with an earlier list password. In Cloudflare, open the KV namespace health-reports, delete "seller-key", then press Refresh here: shops send their details again within a day.');
+  return key;
+}
+
+/** Reads the details of every install: those on the list came with their reports (`sent`), the others are asked for here. */
+async function loadInstalls(url, known, sent) {
+  try {
+    const key = await sellerKey(url);
+    const post = async (path, body) => {
+      const res = await fetch(url + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.readKey}` }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(`The collector answered ${res.status}.`);
+      return res.json();
+    };
+    const others = [];
+    let next = null;
+    do {
+      const page = await post('/installs', { next });
+      others.push(...page.ids.filter((id) => !known.has(id)));
+      next = page.next;
+    } while (next);
+    const found = {};
+    const add = (rows, reports) => Promise.all(Object.entries(rows ?? {}).map(async ([id, row]) => {
+      const details = await openInstall(key, id, row.install);
+      if (details) found[details.code] = { at: row.at, first: row.first, details, report: reports[id]?.[0] ? await openHealthReport(details.code, reports[id][0].report) : null };
+    }));
+    await add(sent, {});
+    for (let i = 0; i < others.length; i += 200) {
+      const part = await post('/lookup', { ids: others.slice(i, i + 200) });
+      await add(part.installs, part.reports);
+    }
+    state.installs = found;
+    state.installsNote = '';
+  } catch (ex) {
+    state.installsNote = ex.message;
   }
 }
 const newestVersion = () => Object.values(state.health).map((h) => h.report?.app?.version).filter(Boolean).sort(versionOrder).at(-1) ?? null;
@@ -392,12 +457,15 @@ function render() {
       ['oldVersion', newest ? `Older than ${newest}` : 'Old version', has('version'), 'warn'],
     );
   }
+  if (state.view === 'installs') return renderInstalls(app);
+  const fresh = newInstalls().filter((x) => !x.hidden).length;
   if (state.view === 'remote') return renderRemote(app);
   app.innerHTML = `
     <header class="top">
       <div><h1>Licences</h1><div class="muted small">${esc(REPO.owner)}/${esc(REPO.repo)} · list saved ${state.register.updated ? esc(new Date(state.register.updated).toLocaleString('en-GB')) : 'never'}</div></div>
       <div class="actions">
         <button class="btn primary" data-act="add">＋ Add shop</button>
+        <button class="btn" data-act="installs">🆕 New installs${fresh ? ` (${fresh})` : ''}</button>
         <button class="btn ${state.view === 'remote' ? 'primary' : ''}" data-act="remote">🖥 Remote</button>
         <button class="btn" data-act="refresh">↻ Refresh</button>
         <button class="btn" data-act="excel">⬇ Excel</button>
@@ -495,6 +563,159 @@ function renderRemoteList() {
   box.innerHTML = rows.length
     ? `<table><thead><tr><th>Shop</th><th>PC</th><th>RustDesk ID</th><th>State</th><th>Last seen</th><th></th></tr></thead><tbody>${remoteTableRows(rows, true)}</tbody></table>`
     : `<p class="muted" style="padding:12px">${state.remoteSearch ? 'Nothing matches.' : 'No PC has reported yet. Shops send their PCs with the daily health report once updated.'}</p>`;
+}
+
+// ---------------------------------------------------------------- New installs (not on the list yet)
+
+const hiddenInstalls = () => { try { return new Set(JSON.parse(localStorage.getItem('licences.hiddenInstalls') ?? '[]')); } catch { return new Set(); } };
+function toggleHidden(code) {
+  const set = hiddenInstalls();
+  if (!set.delete(code)) set.add(code);
+  try { localStorage.setItem('licences.hiddenInstalls', JSON.stringify([...set])); } catch { /* storage blocked */ }
+}
+
+/** Every install whose Shop ID is not on the list, newest first. */
+function newInstalls() {
+  const t = today();
+  const hidden = hiddenInstalls();
+  return Object.values(state.installs)
+    .filter((x) => !shopById(x.details.code))
+    .map((x) => ({ ...x, code: x.details.code, hidden: hidden.has(x.details.code), quiet: daysBetween(saudiToday(Date.parse(x.at)), t), st: installState(x.report, t) }))
+    .sort((a, b) => String(b.first).localeCompare(String(a.first)));
+}
+
+function shownInstalls() {
+  const q = state.installSearch.trim().toLowerCase();
+  const qCode = cleanCode(q);
+  const qDigits = q.replace(/\D/g, '');
+  return newInstalls()
+    .filter((x) => (state.showHidden ? x.hidden : !x.hidden))
+    .filter((x) => state.installFilter === 'all' || (state.installFilter === 'trial' && x.st.state === 'trial') || (state.installFilter === 'ended' && x.st.trial && x.st.state === 'ended') || (state.installFilter === 'licensed' && x.report && !x.st.trial) || (state.installFilter === 'quiet' && x.quiet >= QUIET_DAYS))
+    .filter((x) => {
+      const d = x.details;
+      return !q || [d.nameEn, d.nameAr, d.city, d.address, d.email, d.vatNumber, d.crNumber].some((v) => v.toLowerCase().includes(q)) || (qCode.length >= 3 && x.code.includes(qCode)) || (qDigits.length >= 4 && d.phone.replace(/\D/g, '').includes(qDigits));
+    });
+}
+
+function renderInstalls(app) {
+  const hidden = newInstalls().filter((x) => x.hidden).length;
+  app.innerHTML = `
+    <header class="top">
+      <div><h1>New installs</h1><div class="muted small">Every business running the app that is not on your list yet, trials too</div></div>
+      <div class="actions">
+        <button class="btn primary" data-act="installs">← Shops</button>
+        <button class="btn" data-act="refresh">↻ Refresh</button>
+        <button class="btn" data-act="excel">⬇ Excel</button>
+        <button class="btn" data-act="lock">🔒 Lock</button>
+      </div>
+    </header>
+    ${state.readKey ? '' : `<div class="panel bar"><span>New installs come with the health reports: save the health read key in Settings first.</span><button class="btn small primary" data-act="settings">Set it up</button></div>`}
+    ${[state.healthNote, state.installsNote].filter(Boolean).map((n) => `<div class="panel bar"><span class="h-warn">${esc(n)}</span></div>`).join('')}
+    <div class="panel bar">
+      <input type="search" id="install-search" placeholder="Search name, Shop ID, phone, city, VAT or CR number" value="${esc(state.installSearch)}">
+      <select id="install-filter" aria-label="Show">
+        ${[['all', 'All'], ['trial', 'On trial'], ['ended', 'Trial ended'], ['licensed', 'Licensed, not on the list'], ['quiet', `Not reporting (${QUIET_DAYS}+ days)`]].map(([k, l]) => `<option value="${k}" ${state.installFilter === k ? 'selected' : ''}>${l}</option>`).join('')}
+      </select>
+      ${hidden || state.showHidden ? `<button class="btn small" data-act="show-hidden">${state.showHidden ? 'Back to new installs' : `Hidden (${hidden})`}</button>` : ''}
+    </div>
+    <div class="panel table-box" id="install-list"></div>`;
+  renderInstallList();
+}
+
+function renderInstallList() {
+  const box = $('#install-list');
+  if (!box) return;
+  const rows = shownInstalls();
+  if (!rows.length) {
+    box.innerHTML = `<div class="empty">${state.installSearch || state.installFilter !== 'all' ? 'Nothing matches.' : '<p>No new installs.</p><p class="small">A new business shows here within a few minutes of being made, once its server has internet. Shops with an older version show after they update.</p>'}</div>`;
+    return;
+  }
+  box.innerHTML = `<table>
+    <thead><tr><th>Business</th><th>Phone</th><th>Licence</th><th class="num">Days left</th><th class="hide-narrow">Branches / POS / users</th><th class="hide-narrow">App</th><th class="hide-narrow">First seen</th><th>Last seen</th><th></th></tr></thead>
+    <tbody>${rows.map((x) => {
+      const d = x.details;
+      const use = (k) => esc(x.report?.use?.[k] ?? '?');
+      return `<tr data-install="${esc(x.code)}">
+        <td><b>${esc(d.nameEn || d.nameAr)}</b>${d.nameAr && d.nameAr !== d.nameEn ? `<div class="small" dir="auto" style="text-align:left">${esc(d.nameAr)}</div>` : ''}<div class="muted small">${esc([d.city, d.country].filter(Boolean).join(', '))}</div><div class="muted small mono">${esc(shopIdText(x.code))}</div></td>
+        <td>${esc(d.phone) || '<span class="muted">—</span>'}</td>
+        <td><span class="badge s-${x.st.tone}">${esc(x.st.text)}</span>${x.st.end ? `<div class="muted small">last day ${dmy(x.st.end)}</div>` : ''}</td>
+        <td class="num">${daysCell(x.st)}</td>
+        <td class="hide-narrow">${use('branches')} / ${use('pos')} / ${use('users')}</td>
+        <td class="hide-narrow">${esc(x.report?.app?.version ?? '?')}</td>
+        <td class="hide-narrow">${esc(dmy(saudiToday(Date.parse(x.first))))}</td>
+        <td class="${x.quiet >= QUIET_DAYS ? 'days-bad' : ''}">${esc(seenText(x.at))}</td>
+        <td><button class="btn small primary" data-add-install="${esc(x.code)}">Add shop</button></td>
+      </tr>`;
+    }).join('')}</tbody></table>`;
+}
+
+/** The business's own details as its app sent them. */
+function detailFacts(d) {
+  const line = (label, value, cls = '') => (value ? `<dt>${label}</dt><dd class="${cls}" dir="auto" style="text-align:left">${esc(value)}</dd>` : '');
+  return [
+    line('Name', d.nameEn), line('Second name', d.nameAr !== d.nameEn ? d.nameAr : ''), line('Phone', d.phone), line('Email', d.email), line('Website', d.website),
+    line('City', d.city), line('Address', d.address), line('Country', d.country), line('VAT number', d.vatNumber, 'mono'), line('CR number', d.crNumber, 'mono'),
+    line('Kind of business', d.businessType.replace(/_/g, ' ')), line('Business made on', dmy(d.since)),
+  ].join('');
+}
+
+function renderInstallDrawer(code) {
+  closeDrawer();
+  const x = newInstalls().find((i) => i.code === code);
+  if (!x) return;
+  const shade = document.createElement('div');
+  shade.className = 'shade drawer-shade';
+  shade.addEventListener('click', closeDrawer);
+  const d = document.createElement('aside');
+  d.className = 'drawer';
+  d.setAttribute('role', 'dialog');
+  const r = x.report;
+  const phone = waNumber(x.details.phone);
+  d.innerHTML = `
+    <div class="head">
+      <div><h2>${esc(x.details.nameEn || x.details.nameAr)}</h2><div class="muted small mono">${esc(shopIdText(code))}</div>
+        <div style="margin-top:6px"><span class="badge s-${x.st.tone}">${esc(x.st.text)}</span> ${x.st.daysLeft != null ? `<span class="small ${x.st.daysLeft < 0 ? 'days-bad' : ''}">${x.st.daysLeft >= 0 ? `${x.st.daysLeft} days left` : `ended ${-x.st.daysLeft} days ago`}</span>` : ''}</div></div>
+      <button class="btn small" data-act="close" aria-label="Close">✕</button>
+    </div>
+    <div class="body">
+      <div class="actions">
+        <button class="btn primary" data-act="add">Add shop</button>
+        <button class="btn" data-act="wa" ${phone ? '' : 'disabled title="The business has no phone number yet"'}>WhatsApp</button>
+        <button class="btn" data-act="copy-id">Copy Shop ID</button>
+        <button class="btn" data-act="hide">${x.hidden ? 'Show again' : 'Hide on this device'}</button>
+      </div>
+      <h3>Business details</h3>
+      <dl class="facts">${detailFacts(x.details)}</dl>
+      <h3>App</h3>
+      <dl class="facts">
+        <dt>First seen</dt><dd>${esc(new Date(x.first).toLocaleString('en-GB'))}</dd>
+        <dt>Last seen</dt><dd>${esc(new Date(x.at).toLocaleString('en-GB'))} (${esc(seenText(x.at))})</dd>
+        ${r ? `<dt>App version</dt><dd>${esc(r.app?.version ?? '?')}</dd>
+        <dt>Last day</dt><dd>${x.st.end ? dmy(x.st.end) : 'No end date'}</dd>
+        <dt>In use</dt><dd>Branches ${esc(r.use?.branches ?? '?')} · POS ${esc(r.use?.pos ?? '?')} · Users ${esc(r.use?.users ?? '?')}</dd>
+        <dt>Businesses on its server</dt><dd>${esc(r.businesses ?? '?')}</dd>` : ''}
+      </dl>
+    </div>`;
+  d.addEventListener('click', (e) => {
+    const act = e.target.closest('button')?.dataset.act;
+    if (act === 'close') closeDrawer();
+    else if (act === 'add') addInstall(code);
+    else if (act === 'wa') openWhatsApp(x.details.phone, '');
+    else if (act === 'copy-id') copy(shopIdText(code));
+    else if (act === 'hide') { toggleHidden(code); closeDrawer(); render(); }
+  });
+  document.body.append(shade, d);
+}
+
+/** Add shop with the business's details filled in: a new licence for a trial, or only onto the list when it has a licence already. */
+function addInstall(code) {
+  const x = state.installs[code];
+  if (!x) return;
+  const d = x.details;
+  const licensed = x.report && !installState(x.report, today()).trial;
+  openAction(null, licensed ? 'Add to list only (no change)' : 'Renew for 1 year', {
+    shop: { code, name: d.nameEn || d.nameAr, vat: d.vatNumber, phone: d.phone, city: d.city, notes: [d.nameAr !== d.nameEn && d.nameAr, d.crNumber && `CR ${d.crNumber}`, d.email, d.address].filter(Boolean).join('\n') },
+  });
 }
 
 function filtered() {
@@ -625,14 +846,15 @@ function closeDrawer() {
 function healthSection(shop) {
   if (!state.readKey) return '';
   const h = state.health[shop.code];
-  if (!h) return `<h3>Health</h3><p class="muted small">No report from this shop yet. Reports come once a day from shops updated to a version that sends them, unless the shop switched them off on its Licence page.</p>`;
+  if (!h) return `<h3>Health</h3><p class="muted small">No report from this shop yet. Reports come once a day from shops with internet, updated to a version that sends them.</p>`;
   const r = h.report;
   if (!r) return `<h3>Health</h3><p class="error small">A report came ${esc(seenText(h.at))} but could not be opened with this Shop ID.</p>`;
   const warns = warningsOf(shop);
   const lic = r.licence ?? {};
   const use = (k, words) => `${words} ${r.use?.[k] ?? '?'} of ${limitText(shop[k])}`;
   const days = (h.history ?? []).map((x) => x.at.slice(0, 10));
-  return `<h3>Health</h3>
+  const own = state.installs[shop.code]?.details;
+  return `${own ? `<h3>Details the shop's app sent</h3><dl class="facts">${detailFacts(own)}</dl>` : ''}<h3>Health</h3>
     <dl class="facts">
       <dt>Last report</dt><dd>${esc(new Date(h.at).toLocaleString('en-GB'))} (${esc(seenText(h.at))})</dd>
       <dt>App version</dt><dd>${esc(r.app?.version ?? '?')}${r.app?.installedAt ? ` · installed ${dmy(r.app.installedAt.slice(0, 10))}` : ''}</dd>
@@ -750,7 +972,7 @@ function openAction(code, action, preset = {}) {
   const shop = code ? shopById(code) : null;
   const isNew = !shop;
   const t = today();
-  const v = (f, dflt = '') => esc(shop?.[f] ?? dflt);
+  const v = (f, dflt = '') => esc((shop ?? preset.shop)?.[f] ?? dflt);
   const limit = (f) => (shop ? (shop[f] == null ? '' : shop[f]) : '');
   const features = shop?.features ?? FEATURES;
   const shade = document.createElement('div');
@@ -773,7 +995,7 @@ function openAction(code, action, preset = {}) {
         <option value="No end date">New licence with no end date</option>
         <option value="Add to list only (no change)">Add a shop renewed before (licence stays as it is)</option>
       </select></label>
-      <label class="f">Shop ID (from the shop's Licence page)<input id="a-shop" class="mono" placeholder="ABCD-EFGH-JKMN" autocomplete="off" required></label>` : ''}
+      <label class="f">Shop ID (from the shop's Licence page)<input id="a-shop" class="mono" placeholder="ABCD-EFGH-JKMN" autocomplete="off" value="${esc(shopIdText(preset.shop?.code))}" required></label>` : ''}
     <div id="a-explain" class="muted small" style="margin-top:8px"></div>
     <label class="f" id="w-until">Last day<input id="a-until" type="date" value="${esc(shop?.expires && shop.expires >= t ? shop.expires : nextYearEnd)}"></label>
     <fieldset id="w-terms"><legend>Plan and limits</legend>
@@ -836,8 +1058,12 @@ function openAction(code, action, preset = {}) {
       $('#a-explain', box).textContent = preset.archived ? 'Moves the shop to Archived. Its licence stays as it is.' : 'Brings the shop back to the list.';
     }
   };
+  if (isNew) {
+    $('#a-action', box).value = action;
+    $('#a-action', box).addEventListener('change', layout);
+  }
   layout();
-  if (isNew) $('#a-action', box).addEventListener('change', layout);
+
   (isNew ? $('#a-shop', box) : $('#w-pay', box).hidden ? $('#a-name', box) : $('#a-amount', box))?.focus();
   const close = () => { if (!state.running) closeDialog(); };
   shade.addEventListener('click', close);
@@ -883,6 +1109,8 @@ function openAction(code, action, preset = {}) {
     const step = (i, how, words) => { lis[i].className = how; if (words) lis[i].textContent = words; };
     try {
       const done = await runForm({ inputs, details, payment }, step);
+      state.view = 'shops';
+      closeDrawer();
       state.open = done.code;
       render();
       const s = shopState(done, today());
@@ -948,7 +1176,9 @@ function openSettings(why = '') {
     if (readKey !== (state.readKey ?? '')) {
       state.readKey = readKey || null;
       state.health = {};
+      state.installs = {};
       state.healthNote = '';
+      state.installsNote = '';
       store.set('licences.readKey', state.readKey, $('#s-remember', box).checked);
       refreshHealth();
       if (!token) { closeDialog(); render(); return; }
@@ -981,11 +1211,26 @@ function exportCsv() {
     const p = lastPayment(s);
     return [s.name, shopIdText(s.code), s.vat, s.contact, s.phone, s.city, s.plan, s.branches ?? 'no limit', s.pos ?? 'no limit', s.users ?? 'no limit', (s.features ?? []).join(' '), s.expires ?? 'no end', st.daysLeft ?? '', STATE_WORDS[st.state], s.unlocks ?? 0, p?.amount ?? '', p?.paidOn ?? '', paidIn(s, `${t.slice(0, 4)}-01-01`, t), s.notes, s.archived ? 'yes' : '', state.health[s.code]?.report?.app?.version ?? '', state.health[s.code]?.at?.slice(0, 10) ?? '', warningsOf(s).map((w) => w.text).join('; ')];
   });
-  const cell = (x) => { const v = String(x ?? ''); return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  downloadCsv('licences', head, rows);
+}
+
+function exportInstallsCsv() {
+  const head = ['Business', 'Second name', 'Shop ID', 'Phone', 'Email', 'City', 'Address', 'Country', 'VAT number', 'CR number', 'Licence', 'Last day', 'Days left', 'App version', 'Branches', 'POS counters', 'Users', 'First seen', 'Last seen'];
+  downloadCsv('new-installs', head, shownInstalls().map((x) => {
+    const d = x.details;
+    return [d.nameEn, d.nameAr, shopIdText(x.code), d.phone, d.email, d.city, d.address, d.country, d.vatNumber, d.crNumber, x.st.text, x.st.end ?? '', x.st.daysLeft ?? '', x.report?.app?.version ?? '', x.report?.use?.branches ?? '', x.report?.use?.pos ?? '', x.report?.use?.users ?? '', String(x.first).slice(0, 10), String(x.at).slice(0, 10)];
+  }));
+}
+
+function downloadCsv(name, head, rows) {
+  const t = today();
+  // Text a shop typed must never run as a formula in Excel.
+  const plain = (v) => (/^[=@\t]/.test(v) || (/^[+-]/.test(v) && !/^[+-][\d\s().-]*$/.test(v)) ? `'${v}` : v);
+  const cell = (x) => { const v = plain(String(x ?? '')); return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
   const csv = '﻿' + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = `licences-${t}.csv`;
+  a.download = `${name}-${t}.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -996,17 +1241,21 @@ document.addEventListener('click', async (e) => {
   const copyId = e.target.closest('[data-copy-id]');
   if (copyId) return copy(copyId.dataset.copyId);
   if (e.target.closest('.drawer, .dialog')) return;
-  const b = e.target.closest('[data-act], [data-filter], [data-renew], [data-open]');
+  const b = e.target.closest('[data-act], [data-filter], [data-renew], [data-add-install], [data-install], [data-open]');
   if (!b) return;
+  if (b.dataset.addInstall) return addInstall(b.dataset.addInstall);
+  if (b.dataset.install) return renderInstallDrawer(b.dataset.install);
   if (b.dataset.renew) return openAction(b.dataset.renew, 'Renew for 1 year');
   if (b.dataset.filter) { state.filter = state.filter === b.dataset.filter ? 'all' : b.dataset.filter; return render(); }
   if (b.dataset.open) { e.preventDefault(); return renderDrawer(b.dataset.open); }
   const act = b.dataset.act;
   if (act === 'remote') { state.view = state.view === 'remote' ? 'shops' : 'remote'; closeDrawer(); return render(); }
+  if (act === 'installs') { state.view = state.view === 'installs' ? 'shops' : 'installs'; state.showHidden = false; closeDrawer(); return render(); }
+  if (act === 'show-hidden') { state.showHidden = !state.showHidden; return render(); }
   if (act === 'add') openAction(null, 'Renew for 1 year');
   else if (act === 'settings') openSettings();
-  else if (act === 'excel') exportCsv();
-  else if (act === 'lock') { state.register = null; state.password = null; store.set('licences.password', null); closeDrawer(); render(); }
+  else if (act === 'excel') (state.view === 'installs' ? exportInstallsCsv : exportCsv)();
+  else if (act === 'lock') { state.register = null; state.password = null; state.installs = {}; state.health = {}; store.set('licences.password', null); closeDrawer(); render(); }
   else if (act === 'refresh') {
     b.disabled = true;
     try { state.register = await loadRegister(); render(); toast('Up to date'); refreshHealth(); } catch (ex) { alert(ex.message); b.disabled = false; }
@@ -1014,15 +1263,17 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'search') { state.search = e.target.value; renderList(); }
+  if (e.target.id === 'install-search') { state.installSearch = e.target.value; renderInstallList(); }
   if (e.target.id === 'remote-search') { state.remoteSearch = e.target.value; renderRemoteList(); }
 });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'filter') { state.filter = e.target.value; render(); }
+  if (e.target.id === 'install-filter') { state.installFilter = e.target.value; renderInstallList(); }
   if (e.target.id === 'sort') { state.sort = e.target.value; renderList(); }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !document.querySelector('.dialog') && state.open) closeDrawer();
-  if (e.key === 'F2' || (e.key === '/' && !/input|textarea|select/i.test(e.target.tagName))) { e.preventDefault(); ($('#search') ?? $('#remote-search'))?.focus(); }
+  if (e.key === 'Escape' && !document.querySelector('.dialog')) closeDrawer();
+  if (e.key === 'F2' || (e.key === '/' && !/input|textarea|select/i.test(e.target.tagName))) { e.preventDefault(); ($('#search') ?? $('#install-search') ?? $('#remote-search'))?.focus(); }
 });
 
 // Open straight away when the password is remembered.

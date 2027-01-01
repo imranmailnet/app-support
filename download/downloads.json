@@ -1,26 +1,26 @@
 {
   "server": {
-    "version": "0.1.941",
+    "version": "0.1.949",
     "file": "VeneziaERP-Server-Setup.exe",
     "url": "https://github.com/imranmailnet/app-support/releases/download/downloads/VeneziaERP-Server-Setup.exe",
-    "size": 418731626,
-    "sha256": "75f3e5612bdc07e150ab35d2cbfb22cbe3d11bdffbe9f8c6f006a15c231cf8f7",
-    "date": "2026-12-31T19:04:30.502Z"
+    "size": 418738353,
+    "sha256": "42459fd1e848391400739a98f63ecbef207164c29c8a1277678a6a7e6da07ce2",
+    "date": "2027-01-01T02:41:23.577Z"
   },
   "pos": {
-    "version": "0.7.931",
+    "version": "0.7.939",
     "file": "VeneziaERP-POS-Setup.exe",
     "url": "https://github.com/imranmailnet/app-support/releases/download/downloads/VeneziaERP-POS-Setup.exe",
-    "size": 319450731,
-    "sha256": "3c3853f1d27172c8e888bc10e8fe5df978a17e43fbc7d8d2ac9a96785cad12fa",
-    "date": "2026-12-31T19:04:30.502Z"
+    "size": 319449840,
+    "sha256": "a9a3626863867f907e25df67c3010e159ab5ff45a539b7a0678febc1a451a214",
+    "date": "2027-01-01T02:41:23.577Z"
   },
   "android": {
-    "version": "0.1.830",
+    "version": "0.1.838",
     "file": "VeneziaERP-Android.apk",
     "url": "https://github.com/imranmailnet/app-support/releases/download/downloads/VeneziaERP-Android.apk",
-    "size": 8396493,
-    "sha256": "d218ba6354dd3809e53590481e244cde0bcbb68062b192321dcf911ed7e6400e",
-    "date": "2026-12-31T19:04:30.502Z"
+    "size": 8400953,
+    "sha256": "5ccd3e4917889b38835b97af61a0eecccdd620b6171e2e1a3cc42fd102a5416c",
+    "date": "2027-01-01T02:41:23.577Z"
   }
 }
